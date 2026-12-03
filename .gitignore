@@ -1,0 +1,7 @@
+*.class
+todos2.csv
+todos2.db
+todos2.db-journal
+todos2.db-wal
+todos2.db-shm
+.DS_Store
