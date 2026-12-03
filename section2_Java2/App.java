@@ -168,7 +168,8 @@ public class App { // Webサーバーを起動するクラスです。
     private static void initializeDatabase(Path databasePath) throws SQLException { // SQLiteに接続し、Todo用テーブルを準備します。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // プロジェクト内のDBファイルへ接続するURLを作ります。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
-             PreparedStatement statement = connection.prepareStatement("CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)))")) { // テーブルがなければ作るSQLを準備します。
+                PreparedStatement statement = connection.prepareStatement(
+                        "CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)))")) { // テーブルがなければ作るSQLを準備します。
             statement.execute(); // todosテーブルを作成または確認します。
         } // 接続とSQL文を自動的に閉じます。
     } // データベース初期化メソッドの終わりです。
@@ -178,8 +179,8 @@ public class App { // Webサーバーを起動するクラスです。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
         String sql = "SELECT id, title, done FROM todos ORDER BY id"; // ID順に全Todoを取得するSQLです。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
-             PreparedStatement statement = connection.prepareStatement(sql); // SELECT文を準備します。
-             ResultSet results = statement.executeQuery()) { // SELECTを実行し、結果を受け取ります。
+                PreparedStatement statement = connection.prepareStatement(sql); // SELECT文を準備します。
+                ResultSet results = statement.executeQuery()) { // SELECTを実行し、結果を受け取ります。
             while (results.next()) { // 結果の行を一件ずつ読み取ります。
                 Todo todo = new Todo(results.getInt("id"), results.getString("title")); // IDと内容からTodoを作ります。
                 todo.setDone(results.getInt("done") != 0); // DBの0または1を完了状態に設定します。
@@ -201,7 +202,7 @@ public class App { // Webサーバーを起動するクラスです。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
         String sql = "INSERT INTO todos (title, done) VALUES (?, 0)"; // IDは自動採番し、未完了で登録するSQLです。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
-             PreparedStatement statement = connection.prepareStatement(sql)) { // INSERT文を準備します。
+                PreparedStatement statement = connection.prepareStatement(sql)) { // INSERT文を準備します。
             statement.setString(1, title); // 1つ目の?にTodoの内容を安全に設定します。
             statement.executeUpdate(); // INSERTを実行してTodoを追加します。
         } // 接続とSQL文を自動的に閉じます。
@@ -211,7 +212,7 @@ public class App { // Webサーバーを起動するクラスです。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
         String sql = "UPDATE todos SET done = 1 WHERE id = ?"; // 指定IDの行だけを完了にするSQLです。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
-             PreparedStatement statement = connection.prepareStatement(sql)) { // UPDATE文を準備します。
+                PreparedStatement statement = connection.prepareStatement(sql)) { // UPDATE文を準備します。
             statement.setInt(1, id); // 1つ目の?に対象TodoのIDを設定します。
             statement.executeUpdate(); // UPDATEを実行して完了状態を保存します。
         } // 接続とSQL文を自動的に閉じます。
@@ -221,7 +222,7 @@ public class App { // Webサーバーを起動するクラスです。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
         String sql = "DELETE FROM todos WHERE id = ?"; // 指定IDの行だけを削除するSQLです。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
-             PreparedStatement statement = connection.prepareStatement(sql)) { // DELETE文を準備します。
+                PreparedStatement statement = connection.prepareStatement(sql)) { // DELETE文を準備します。
             statement.setInt(1, id); // 1つ目の?に対象TodoのIDを設定します。
             statement.executeUpdate(); // DELETEを実行してTodoを削除します。
         } // 接続とSQL文を自動的に閉じます。
@@ -289,19 +290,28 @@ public class App { // Webサーバーを起動するクラスです。
             } else { // Todoが一件以上ある場合です。
                 completionRate = (int) Math.round(doneCount * 100.0 / totalCount); // 完了件数の割合を四捨五入してパーセントにします。
             } // 完了率の計算はここまでです。
-            html = html + "<section class=\"summary\"><h2>進捗状況</h2><div class=\"counts\"><p>登録件数: " + totalCount + "件</p><p>完了: " + doneCount + "件</p><p>未完了: " + notDoneCount + "件</p></div><p>完了率: " + completionRate + "%</p><progress max=\"100\" value=\"" + completionRate + "\">" + completionRate + "%</progress></section>"; // 件数、完了率、進捗バーを一覧の上部に表示します。
+            html = html + "<section class=\"summary\"><h2>進捗状況</h2><div class=\"counts\"><p>登録件数: " + totalCount
+                    + "件</p><p>完了: " + doneCount + "件</p><p>未完了: " + notDoneCount + "件</p></div><p>完了率: "
+                    + completionRate + "%</p><progress max=\"100\" value=\"" + completionRate + "\">" + completionRate
+                    + "%</progress></section>"; // 件数、完了率、進捗バーを一覧の上部に表示します。
         } // 集計結果の表示準備はここまでです。
-        html = html + "<form action=\"/add\" method=\"post\"><label>Todo: <input type=\"text\" name=\"todo\"></label><button type=\"submit\">追加</button></form>"; // Todo入力欄と追加ボタンを作ります。
+        html = html
+                + "<form action=\"/add\" method=\"post\"><label>Todo: <input type=\"text\" name=\"todo\"></label><button type=\"submit\">追加</button></form>"; // Todo入力欄と追加ボタンを作ります。
         html = html + "<ul>"; // Todo一覧の開始タグを追加します。
         synchronized (todos) { // 追加処理と同時にならないよう一覧を安全に読みます。
             for (Todo todo : todos) { // リストからTodoオブジェクトを一件ずつ取り出します。
                 String state = todo.isDone() ? "完了" : "未完了"; // 完了状態を日本語で表示します。
                 String titleStyle = todo.isDone() ? "text-decoration: line-through;" : ""; // 完了済みなら内容に取り消し線を付けます。
-                html = html + "<li>ID: " + todo.getId() + " / <span style=\"" + titleStyle + "\">" + escapeHtml(todo.getTitle()) + "</span> / 状態: " + state; // 番号、内容、状態を表示します。
+                html = html + "<li>ID: " + todo.getId() + " / <span style=\"" + titleStyle + "\">"
+                        + escapeHtml(todo.getTitle()) + "</span> / 状態: " + state; // 番号、内容、状態を表示します。
                 if (!todo.isDone()) { // 未完了のTodoにだけ完了ボタンを表示します。
-                    html = html + " <form action=\"/done\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"" + todo.getId() + "\"><button type=\"submit\">完了</button></form>"; // idを付けて完了処理を呼ぶボタンを作ります。
+                    html = html
+                            + " <form action=\"/done\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\""
+                            + todo.getId() + "\"><button type=\"submit\">完了</button></form>"; // idを付けて完了処理を呼ぶボタンを作ります。
                 } // 完了ボタンを表示する処理はここまでです。
-                html = html + " <form action=\"/delete\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\"" + todo.getId() + "\"><button type=\"submit\">削除</button></form>"; // idを付けて削除処理を呼ぶボタンを作ります。
+                html = html
+                        + " <form action=\"/delete\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\""
+                        + todo.getId() + "\"><button type=\"submit\">削除</button></form>"; // idを付けて削除処理を呼ぶボタンを作ります。
                 html = html + "</li>"; // Todo項目を閉じます。
             } // すべてのTodoを表示する処理はここまでです。
         } // Todo一覧の読み取りはここまでです。
@@ -310,7 +320,8 @@ public class App { // Webサーバーを起動するクラスです。
     } // ページ作成メソッドの終わりです。
 
     private static String escapeHtml(String value) { // 入力文字列をHTMLとして安全に表示できる形へ変換します。
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"); // HTMLタグなどとして解釈される文字を置き換えます。
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+                .replace("'", "&#39;"); // HTMLタグなどとして解釈される文字を置き換えます。
     } // HTMLエスケープメソッドの終わりです。
 
     private static class Todo { // Todo一件の情報をひとまとめにするクラスです。
