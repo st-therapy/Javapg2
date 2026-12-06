@@ -12,6 +12,10 @@ import java.sql.DriverManager; // SQLiteへの接続を作ります。
 import java.sql.PreparedStatement; // SQLに値を安全に渡して実行します。
 import java.sql.ResultSet; // SELECTの結果を読み取ります。
 import java.sql.SQLException; // データベースのエラーを扱います。
+import java.time.LocalDate; // 時刻を含まない期限の日付を扱います。
+import java.time.ZoneId; // 今日の日付を判定するタイムゾーンを指定します。
+import java.time.format.DateTimeParseException; // 不正な日付の入力を扱います。
+import java.time.temporal.ChronoUnit; // 今日から期限までの日数を計算します。
 import java.util.ArrayList; // SELECTの結果をTodoリストにまとめます。
 import java.util.List; // Todoを順番に管理するリストを使います。
 
@@ -55,16 +59,36 @@ public class App { // Webサーバーを起動するクラスです。
             } else if (path.equals("/add") && method.equals("POST")) { // フォームからTodoが送信された場合です。
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // POST本文をUTF-8で読み込みます。
                 String todo = ""; // 入力欄が空の場合に備えて空文字を初期値にします。
+                String dueDateText = ""; // 期限が送られない従来のフォームにも対応します。
                 for (String parameter : form.split("&")) { // フォームの項目を一つずつ確認します。
                     String[] pair = parameter.split("=", 2); // 項目を名前と値に分けます。
                     if (pair.length == 2 && pair[0].equals("todo")) { // todoという名前の項目を探します。
                         todo = URLDecoder.decode(pair[1], StandardCharsets.UTF_8).strip(); // 日本語を復元し、半角・全角を含む前後の空白を取り除きます。
+                    } else if (pair.length == 2 && pair[0].equals("dueDate")) { // 期限欄を読み取ります。
+                        dueDateText = URLDecoder.decode(pair[1], StandardCharsets.UTF_8).strip(); // 空欄は期限なしとして扱います。
                     } // todo項目かどうかの確認はここまでです。
                 } // フォーム項目の確認はここまでです。
+                LocalDate dueDate = null; // 未指定の期限はnullにします。
+                try { // 実在する日付だけを保存します。
+                    if (!dueDateText.isEmpty()) {
+                        if (!dueDateText.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") || dueDateText.startsWith("0000")) {
+                            throw new DateTimeParseException("期限の形式が不正です", dueDateText, 0);
+                        }
+                        dueDate = LocalDate.parse(dueDateText); // うるう年を含め、年月日を検証します。
+                    }
+                } catch (DateTimeParseException exception) {
+                    byte[] error = "期限は有効な日付（YYYY-MM-DD）で入力してください。".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
+                    exchange.sendResponseHeaders(400, error.length); // 不正な期限では登録しません。
+                    try (OutputStream output = exchange.getResponseBody()) {
+                        output.write(error);
+                    }
+                    return;
+                }
                 if (!todo.isBlank()) { // 半角や全角などの空白だけではない場合に登録します。
                     synchronized (todos) { // 同時に届いたリクエストがリストを壊さないようにします。
                         try { // Todoをデータベースに追加します。
-                            insertTodo(databasePath, todo); // INSERT文でTodoを登録します。
+                            insertTodo(databasePath, todo, dueDate); // 内容と期限を一緒に登録します。
                             refreshTodos(todos, databasePath); // SELECT結果で画面用リストも更新します。
                         } catch (SQLException exception) { // 追加または再読み込みに失敗した場合です。
                             System.err.println("Todoの追加に失敗しました: " + exception.getMessage()); // 原因をターミナルに表示します。
@@ -169,20 +193,36 @@ public class App { // Webサーバーを起動するクラスです。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // プロジェクト内のDBファイルへ接続するURLを作ります。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
                 PreparedStatement statement = connection.prepareStatement(
-                        "CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)))")) { // テーブルがなければ作るSQLを準備します。
+                        "CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)), due_date TEXT)")) { // 新規DBには期限列も作ります。
             statement.execute(); // todosテーブルを作成または確認します。
+            boolean hasDueDate = false; // 旧形式のDBに期限列があるか確認します。
+            try (PreparedStatement columns = connection.prepareStatement("PRAGMA table_info(todos)");
+                    ResultSet results = columns.executeQuery()) {
+                while (results.next()) {
+                    if (results.getString("name").equalsIgnoreCase("due_date")) {
+                        hasDueDate = true;
+                    }
+                }
+            }
+            if (!hasDueDate) { // 未追加の場合だけ列を追加し、既存の行やIDを残します。
+                try (PreparedStatement migration = connection.prepareStatement("ALTER TABLE todos ADD COLUMN due_date TEXT")) {
+                    migration.executeUpdate(); // 既存Todoの期限はNULL（期限なし）になります。
+                }
+            }
         } // 接続とSQL文を自動的に閉じます。
     } // データベース初期化メソッドの終わりです。
 
     private static List<Todo> selectTodos(Path databasePath) throws SQLException { // データベースからTodo一覧を読み取ります。
         List<Todo> loadedTodos = new ArrayList<>(); // SELECT結果を保存するリストを作ります。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
-        String sql = "SELECT id, title, done FROM todos ORDER BY id"; // ID順に全Todoを取得するSQLです。
+        String sql = "SELECT id, title, done, due_date FROM todos ORDER BY due_date IS NULL, due_date ASC, id ASC"; // 期限順、同日ならID順、期限なしは最後にします。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
                 PreparedStatement statement = connection.prepareStatement(sql); // SELECT文を準備します。
                 ResultSet results = statement.executeQuery()) { // SELECTを実行し、結果を受け取ります。
             while (results.next()) { // 結果の行を一件ずつ読み取ります。
-                Todo todo = new Todo(results.getInt("id"), results.getString("title")); // IDと内容からTodoを作ります。
+                String dueDateText = results.getString("due_date"); // 保存した期限を読み取ります。
+                Todo todo = new Todo(results.getInt("id"), results.getString("title"),
+                        dueDateText == null ? null : LocalDate.parse(dueDateText)); // 期限なしも含めて復元します。
                 todo.setDone(results.getInt("done") != 0); // DBの0または1を完了状態に設定します。
                 loadedTodos.add(todo); // 読み取ったTodoをリストへ追加します。
             } // SELECT結果の読み取りはここまでです。
@@ -198,12 +238,13 @@ public class App { // Webサーバーを起動するクラスです。
         } // Listの更新はここまでです。
     } // List更新メソッドの終わりです。
 
-    private static void insertTodo(Path databasePath, String title) throws SQLException { // 新しいTodoをデータベースへ登録します。
+    private static void insertTodo(Path databasePath, String title, LocalDate dueDate) throws SQLException { // 新しいTodoと期限をデータベースへ登録します。
         String url = "jdbc:sqlite:" + databasePath.toAbsolutePath(); // SQLiteデータベースへの接続URLを作ります。
-        String sql = "INSERT INTO todos (title, done) VALUES (?, 0)"; // IDは自動採番し、未完了で登録するSQLです。
+        String sql = "INSERT INTO todos (title, done, due_date) VALUES (?, 0, ?)"; // IDは自動採番し、期限も保存します。
         try (Connection connection = DriverManager.getConnection(url); // SQLiteデータベースへ接続します。
                 PreparedStatement statement = connection.prepareStatement(sql)) { // INSERT文を準備します。
             statement.setString(1, title); // 1つ目の?にTodoの内容を安全に設定します。
+            statement.setString(2, dueDate == null ? null : dueDate.toString()); // YYYY-MM-DD形式、またはSQLのNULLを保存します。
             statement.executeUpdate(); // INSERTを実行してTodoを追加します。
         } // 接続とSQL文を自動的に閉じます。
     } // Todo登録メソッドの終わりです。
@@ -237,7 +278,14 @@ public class App { // Webサーバーを起動するクラスです。
             } // カンマを入れる処理はここまでです。
             json.append("{\"id\":").append(todo.getId()); // idを数値としてJSONに追加します。
             json.append(",\"title\":\"").append(escapeJson(todo.getTitle())).append('"'); // titleをJSON用にエスケープして追加します。
-            json.append(",\"done\":").append(todo.isDone()).append('}'); // doneをtrueまたはfalseとして追加します。
+            json.append(",\"done\":").append(todo.isDone()); // 既存のdone項目を維持します。
+            json.append(",\"dueDate\":"); // 期限はYYYY-MM-DD形式、期限なしはJSONのnullを返します。
+            if (todo.getDueDate() == null) {
+                json.append("null");
+            } else {
+                json.append('"').append(todo.getDueDate()).append('"');
+            }
+            json.append('}');
         } // Todo一覧の変換はここまでです。
         json.append(']'); // JSON配列の終了記号を追加します。
         return json.toString(); // 完成したJSON文字列を返します。
@@ -271,6 +319,7 @@ public class App { // Webサーバーを起動するクラスです。
     } // JSONエスケープメソッドの終わりです。
 
     private static String createTodoPage(List<Todo> todos) { // Todo一覧を含むHTMLページを作ります。
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Tokyo")); // 一覧全体で同じ日本時間の今日を使います。
         String html = "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>Todoアプリ②</title><style>body{font-family:sans-serif;max-width:760px;margin:40px auto;padding:0 16px;color:#243044}.summary{background:#f2f6fb;padding:16px;border-radius:10px;margin:18px 0}.counts{display:flex;gap:22px;flex-wrap:wrap}.counts p{margin:4px 0}progress{width:100%;height:18px}li{padding:8px 0}</style></head><body>"; // 見やすい表示用のスタイルを含むHTMLページの土台を作ります。
         html = html + "<h1>Todoアプリ②</h1>"; // ページの見出しを追加します。
         int totalCount; // 登録されているTodoの件数を保存します。
@@ -296,14 +345,15 @@ public class App { // Webサーバーを起動するクラスです。
                     + "%</progress></section>"; // 件数、完了率、進捗バーを一覧の上部に表示します。
         } // 集計結果の表示準備はここまでです。
         html = html
-                + "<form action=\"/add\" method=\"post\"><label>Todo: <input type=\"text\" name=\"todo\"></label><button type=\"submit\">追加</button></form>"; // Todo入力欄と追加ボタンを作ります。
+                + "<form action=\"/add\" method=\"post\"><label>Todo: <input type=\"text\" name=\"todo\"></label> <label>期限: <input type=\"date\" name=\"dueDate\" min=\"0001-01-01\" max=\"9999-12-31\"></label><button type=\"submit\">追加</button></form>"; // 任意入力の期限欄を追加します。
         html = html + "<ul>"; // Todo一覧の開始タグを追加します。
         synchronized (todos) { // 追加処理と同時にならないよう一覧を安全に読みます。
             for (Todo todo : todos) { // リストからTodoオブジェクトを一件ずつ取り出します。
                 String state = todo.isDone() ? "完了" : "未完了"; // 完了状態を日本語で表示します。
                 String titleStyle = todo.isDone() ? "text-decoration: line-through;" : ""; // 完了済みなら内容に取り消し線を付けます。
                 html = html + "<li>ID: " + todo.getId() + " / <span style=\"" + titleStyle + "\">"
-                        + escapeHtml(todo.getTitle()) + "</span> / 状態: " + state; // 番号、内容、状態を表示します。
+                        + escapeHtml(todo.getTitle()) + "</span> / 状態: " + state
+                        + " / 期限: " + formatDueDate(todo.getDueDate(), today); // 期限と残り日数も表示します。
                 if (!todo.isDone()) { // 未完了のTodoにだけ完了ボタンを表示します。
                     html = html
                             + " <form action=\"/done\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\""
@@ -319,6 +369,15 @@ public class App { // Webサーバーを起動するクラスです。
         return html; // 完成したHTMLページを呼び出し元へ返します。
     } // ページ作成メソッドの終わりです。
 
+    private static String formatDueDate(LocalDate dueDate, LocalDate today) { // 日付と残り日数を日本語で表示します。
+        if (dueDate == null) {
+            return "期限なし";
+        }
+        long days = ChronoUnit.DAYS.between(today, dueDate); // 月末・年末・うるう年を含めた日数差です。
+        String remaining = days == 0 ? "本日" : days > 0 ? "あと" + days + "日" : -days + "日超過";
+        return dueDate.getMonthValue() + "月" + dueDate.getDayOfMonth() + "日（" + remaining + "）";
+    }
+
     private static String escapeHtml(String value) { // 入力文字列をHTMLとして安全に表示できる形へ変換します。
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
                 .replace("'", "&#39;"); // HTMLタグなどとして解釈される文字を置き換えます。
@@ -327,11 +386,13 @@ public class App { // Webサーバーを起動するクラスです。
     private static class Todo { // Todo一件の情報をひとまとめにするクラスです。
         private final int id; // Todoを区別する番号を保存します。
         private final String title; // Todoの内容を保存します。
+        private final LocalDate dueDate; // 期限を保存し、期限なしはnullにします。
         private boolean done; // 完了か未完了かを保存します。
 
-        public Todo(int id, String title) { // 新しいTodoオブジェクトを作るコンストラクタです。
+        public Todo(int id, String title, LocalDate dueDate) { // 内容と期限からTodoオブジェクトを作ります。
             this.id = id; // 引数の番号をこのTodoに設定します。
             this.title = title; // 引数の内容をこのTodoに設定します。
+            this.dueDate = dueDate; // 引数の期限をこのTodoに設定します。
             this.done = false; // 登録直後は未完了にします。
         } // コンストラクタの終わりです。
 
@@ -346,6 +407,10 @@ public class App { // Webサーバーを起動するクラスです。
         public boolean isDone() { // Todoが完了済みかどうかを返します。
             return done; // 保存している完了状態を返します。
         } // isDoneメソッドの終わりです。
+
+        public LocalDate getDueDate() { // Todoの期限を返します。
+            return dueDate;
+        }
 
         public void setDone(boolean done) { // Todoの完了状態を設定します。
             this.done = done; // 指定された状態を保存します。
