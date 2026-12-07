@@ -54,7 +54,7 @@ public class App { // Webサーバーを起動するクラスです。
                 } catch (SQLException exception) { // 一覧取得に失敗した場合です。
                     System.err.println("Todo一覧の取得に失敗しました: " + exception.getMessage()); // 原因をターミナルに表示します。
                 } // 一覧取得時のエラー処理はここまでです。
-                message = createTodoPage(todos); // 保存中のTodoを一覧にしたページを作ります。
+                message = createTodoPage(todos, databasePath); // 保存中のTodoを一覧にしたページを作ります。
                 contentType = "text/html; charset=UTF-8"; // ブラウザにUTF-8のHTMLだと伝えます。
             } else if (path.equals("/add") && method.equals("POST")) { // フォームからTodoが送信された場合です。
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // POST本文をUTF-8で読み込みます。
@@ -318,10 +318,12 @@ public class App { // Webサーバーを起動するクラスです。
         return escaped.toString(); // JSON用に変換した文字列を返します。
     } // JSONエスケープメソッドの終わりです。
 
-    private static String createTodoPage(List<Todo> todos) { // Todo一覧を含むHTMLページを作ります。
+    private static String createTodoPage(List<Todo> todos, Path databasePath) { // Todo一覧を含むHTMLページを作ります。
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Tokyo")); // 一覧全体で同じ日本時間の今日を使います。
-        String html = "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>Todoアプリ②</title><style>body{font-family:sans-serif;max-width:760px;margin:40px auto;padding:0 16px;color:#243044}.summary{background:#f2f6fb;padding:16px;border-radius:10px;margin:18px 0}.counts{display:flex;gap:22px;flex-wrap:wrap}.counts p{margin:4px 0}progress{width:100%;height:18px}li{padding:8px 0}</style></head><body>"; // 見やすい表示用のスタイルを含むHTMLページの土台を作ります。
-        html = html + "<h1>Todoアプリ②</h1>"; // ページの見出しを追加します。
+        int deletedCount = selectDeletedCount(databasePath, todos.size()); // AUTOINCREMENTの記録と現在件数から差し引きます。
+        String html = "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>My Tasks. | Todoアプリ②</title><style>"
+                + "*{box-sizing:border-box}body{margin:0;background:#F2F3F0;color:#25352E;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:16px;line-height:1.55}.app-shell{max-width:1000px;margin:0 auto;padding:48px 28px 64px}.page-header{margin-bottom:28px}.page-header h1{margin:0;font-size:32px;line-height:1.15;letter-spacing:-.035em;font-weight:650}.subtitle{margin:7px 0 0;color:#79817c;font-size:14px}.summary,.task-panel{background:#fff;border:1px solid #e5e8e4;border-radius:10px}.summary{padding:22px 24px;margin-bottom:28px}.section-title{margin:0 0 16px;font-size:15px;font-weight:600;letter-spacing:.01em}.counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.counts p{min-height:84px;margin:0;padding:13px 15px;border:1px solid #eceeeb;border-radius:8px;color:#7b837e;font-size:13px}.counts strong{display:block;margin-top:4px;color:#25352E;font-size:30px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}.completion{display:flex;justify-content:space-between;align-items:baseline;margin:17px 0 8px;color:#68736c;font-size:14px}.completion strong{color:#25352E;font-size:15px;font-weight:600}progress{appearance:none;display:block;width:100%;height:7px;overflow:hidden;border:0;border-radius:999px;background:#e9ece8}progress::-webkit-progress-bar{border-radius:999px;background:#e9ece8}progress::-webkit-progress-value{border-radius:999px;background:#536B5D}progress::-moz-progress-bar{border-radius:999px;background:#536B5D}form.add{display:grid;grid-template-columns:minmax(0,1fr) 220px 104px;align-items:end;gap:12px;margin:0 0 28px;padding:17px 18px;background:#fff;border:1px solid #e5e8e4;border-radius:10px}.field{display:grid;gap:5px;color:#606b64;font-size:13px;font-weight:500}input{width:100%;height:42px;padding:0 11px;border:1px solid #d9ded9;border-radius:6px;background:#fff;color:#25352E;font:inherit;font-size:15px;outline:none}input:focus{border-color:#819487;box-shadow:0 0 0 3px rgba(83,107,93,.12)}button{height:38px;padding:0 13px;border:1px solid transparent;border-radius:6px;font:inherit;font-size:14px;font-weight:550;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}button:focus-visible{outline:3px solid rgba(83,107,93,.25);outline-offset:2px}.add-button{height:42px;background:#536B5D;color:#fff}.add-button:hover{background:#43594c}.task-panel{overflow:hidden}.task-header{display:flex;justify-content:space-between;align-items:center;padding:17px 20px;border-bottom:1px solid #e9ece8}.task-header h2{margin:0;font-size:15px;font-weight:600}.task-header p{margin:0;color:#8a928d;font-size:13px}ul{list-style:none;margin:0;padding:0}li{display:grid;grid-template-columns:30px minmax(0,1fr) minmax(72px,auto) auto;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid #edf0ec}li:last-child{border-bottom:0}.task-main{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}.todo-title{overflow-wrap:anywhere;font-size:16px;font-weight:500}.state{flex:none;color:#858d88;font-size:12px}.due{color:#7a837d;font-size:14px;font-weight:450;overflow-wrap:anywhere}.deadline-status{min-width:72px;text-align:right;color:#7a837d;font-size:14px;font-weight:500;white-space:nowrap}.deadline-status.soon{color:#a56a2d;font-weight:550}.deadline-status.overdue{color:#a7504e;font-weight:550}li.done .deadline-status{color:#71877a}.due.soon{color:#a56a2d;font-weight:550}.due.overdue{color:#a7504e;font-weight:550}li.done .todo-title{text-decoration:line-through;color:#929a95}li.done .state{color:#999f9b}li.done .due{color:#999f9b}.actions{display:flex;justify-content:flex-end;gap:7px}.actions form{margin:0}.actions button{height:32px;padding:0 10px;font-size:13px}.complete-button{display:grid;place-items:center;width:24px;height:24px;padding:0;border:1.5px solid #90a196;border-radius:50%;background:#fff;color:#536B5D;font-size:15px;font-weight:650;line-height:1}.complete-button:hover{border-color:#536B5D;background:#eff4f0}.complete-mark{display:grid;place-items:center;width:24px;height:24px;border:1.5px solid #536B5D;border-radius:50%;background:#536B5D;color:#fff;font-size:14px;font-weight:650;line-height:1}.delete-button{display:grid;place-items:center;width:30px;height:32px;padding:0;border-color:transparent;background:transparent;color:#929a95}.delete-button:hover{border-color:#e8e4e2;background:#faf7f6;color:#955955}.delete-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.empty-state{padding:28px 20px;color:#858d88;text-align:center;font-size:14px}@media(max-width:720px){.app-shell{padding:32px 20px 48px}.counts{grid-template-columns:repeat(2,minmax(0,1fr))}form.add{grid-template-columns:minmax(0,1fr) minmax(170px,.7fr) 96px}li{grid-template-columns:28px minmax(0,1fr) minmax(66px,auto) auto;gap:10px;padding:15px 16px}.task-main{grid-column:auto;grid-row:auto}.due{grid-column:auto;grid-row:auto}.actions{grid-column:auto;grid-row:auto}}@media(max-width:520px){.app-shell{padding:26px 14px 36px}.page-header{margin-bottom:22px}.page-header h1{font-size:29px}.summary{padding:17px;margin-bottom:20px}.counts{gap:8px}.counts p{min-height:76px;padding:11px 12px}.counts strong{font-size:27px}form.add{grid-template-columns:minmax(0,1fr) minmax(130px,.75fr);gap:10px;padding:14px}.add-button{grid-column:1 / -1;width:100%}.task-header{padding:15px}.task-header p{font-size:12px}li{padding:14px 13px;grid-template-columns:26px minmax(0,1fr) minmax(62px,auto) auto;gap:8px}.task-main{grid-column:auto;grid-row:auto}.todo-title{font-size:16px}.due{font-size:13px}.actions{grid-column:auto;grid-row:auto}.actions button{padding:0}}"
+                + "</style></head><body><main class=\"app-shell\"><header class=\"page-header\"><h1>My Tasks.</h1><p class=\"subtitle\">Todoアプリ②</p></header>"; // 余白と文字の強弱を中心にしたシンプルな画面を作ります。
         int totalCount; // 登録されているTodoの件数を保存します。
         int doneCount = 0; // 完了したTodoの件数を数えます。
         int notDoneCount; // 未完了のTodoの件数を保存します。
@@ -339,43 +341,89 @@ public class App { // Webサーバーを起動するクラスです。
             } else { // Todoが一件以上ある場合です。
                 completionRate = (int) Math.round(doneCount * 100.0 / totalCount); // 完了件数の割合を四捨五入してパーセントにします。
             } // 完了率の計算はここまでです。
-            html = html + "<section class=\"summary\"><h2>進捗状況</h2><div class=\"counts\"><p>登録件数: " + totalCount
-                    + "件</p><p>完了: " + doneCount + "件</p><p>未完了: " + notDoneCount + "件</p></div><p>完了率: "
-                    + completionRate + "%</p><progress max=\"100\" value=\"" + completionRate + "\">" + completionRate
+            html = html + "<section class=\"summary\"><h2 class=\"section-title\">進捗状況</h2><div class=\"counts\"><p>登録件数<strong>" + totalCount
+                    + "件</strong></p><p>完了件数<strong>" + doneCount + "件</strong></p><p>未完了件数<strong>" + notDoneCount + "件</strong></p><p>削除件数<strong>" + deletedCount + "件</strong></p></div><p class=\"completion\"><span>完了率</span><strong>"
+                    + completionRate + "%</strong></p><progress max=\"100\" value=\"" + completionRate + "\">" + completionRate
                     + "%</progress></section>"; // 件数、完了率、進捗バーを一覧の上部に表示します。
         } // 集計結果の表示準備はここまでです。
         html = html
-                + "<form action=\"/add\" method=\"post\"><label>Todo: <input type=\"text\" name=\"todo\"></label> <label>期限: <input type=\"date\" name=\"dueDate\" min=\"0001-01-01\" max=\"9999-12-31\"></label><button type=\"submit\">追加</button></form>"; // 任意入力の期限欄を追加します。
-        html = html + "<ul>"; // Todo一覧の開始タグを追加します。
+                + "<form class=\"add\" action=\"/add\" method=\"post\"><label class=\"field\">Todo<input type=\"text\" name=\"todo\" placeholder=\"タスクを入力\"></label><label class=\"field\">期限<input type=\"date\" name=\"dueDate\" min=\"0001-01-01\" max=\"9999-12-31\"></label><button class=\"add-button\" type=\"submit\">追加する</button></form>"; // Todoと期限の入力欄を横並びにした登録フォームを作ります。
+        html = html + "<section class=\"task-panel\"><header class=\"task-header\"><h2>タスク一覧</h2><p>期限の近い順</p></header><ul>"; // Todoを白いカード内にまとめます。
+        if (todos.isEmpty()) {
+            html = html + "<li class=\"empty-state\">タスクはまだありません</li>";
+        }
         synchronized (todos) { // 追加処理と同時にならないよう一覧を安全に読みます。
             for (Todo todo : todos) { // リストからTodoオブジェクトを一件ずつ取り出します。
-                String state = todo.isDone() ? "完了" : "未完了"; // 完了状態を日本語で表示します。
-                String titleStyle = todo.isDone() ? "text-decoration: line-through;" : ""; // 完了済みなら内容に取り消し線を付けます。
-                html = html + "<li>ID: " + todo.getId() + " / <span style=\"" + titleStyle + "\">"
-                        + escapeHtml(todo.getTitle()) + "</span> / 状態: " + state
-                        + " / 期限: " + formatDueDate(todo.getDueDate(), today); // 期限と残り日数も表示します。
+                String dueClass = getDueClass(todo, today); // 期限の状態に応じた強調表示を選びます。
+                html = html + "<li class=\"" + (todo.isDone() ? "done" : dueClass) + "\">";
                 if (!todo.isDone()) { // 未完了のTodoにだけ完了ボタンを表示します。
-                    html = html
-                            + " <form action=\"/done\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\""
-                            + todo.getId() + "\"><button type=\"submit\">完了</button></form>"; // idを付けて完了処理を呼ぶボタンを作ります。
-                } // 完了ボタンを表示する処理はここまでです。
-                html = html
-                        + " <form action=\"/delete\" method=\"get\" style=\"display:inline\"><input type=\"hidden\" name=\"id\" value=\""
-                        + todo.getId() + "\"><button type=\"submit\">削除</button></form>"; // idを付けて削除処理を呼ぶボタンを作ります。
+                    html = html + "<form class=\"complete-action\" action=\"/done\" method=\"get\"><input type=\"hidden\" name=\"id\" value=\""
+                            + todo.getId() + "\"><button class=\"complete-button\" type=\"submit\" aria-label=\"完了にする\">✓</button></form>"; // チェックマークから指定Todoを完了にします。
+                } else {
+                    html = html + "<span class=\"complete-mark\" role=\"img\" aria-label=\"完了\">✓</span>"; // 完了済みはチェックマークを表示します。
+                }
+                html = html + "<div class=\"task-main\"><div class=\"task-heading\"><span class=\"todo-title\">"
+                        + escapeHtml(todo.getTitle()) + "</span></div>"
+                        + "<span class=\"due\">" + formatDueDate(todo.getDueDate()) + "</span></div>"
+                        + "<span class=\"deadline-status " + dueClass + "\">" + formatDueStatus(todo, today) + "</span>";
+                html = html + "<span class=\"actions\"><form action=\"/delete\" method=\"get\"><input type=\"hidden\" name=\"id\" value=\""
+                        + todo.getId() + "\"><button class=\"delete-button\" type=\"submit\" aria-label=\"削除する\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5\"/></svg></button></form></span>"; // 右端に削除アイコンを表示します。
                 html = html + "</li>"; // Todo項目を閉じます。
             } // すべてのTodoを表示する処理はここまでです。
         } // Todo一覧の読み取りはここまでです。
-        html = html + "</ul></body></html>"; // HTMLページを閉じます。
+        html = html + "</ul></section></main></body></html>"; // HTMLページを閉じます。
         return html; // 完成したHTMLページを呼び出し元へ返します。
     } // ページ作成メソッドの終わりです。
 
-    private static String formatDueDate(LocalDate dueDate, LocalDate today) { // 日付と残り日数を日本語で表示します。
-        if (dueDate == null) {
-            return "期限なし";
+    private static int selectDeletedCount(Path databasePath, int currentCount) {
+        String url = "jdbc:sqlite:" + databasePath.toAbsolutePath();
+        String sql = "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'todos'), 0) - ?";
+        try (Connection connection = DriverManager.getConnection(url);
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, currentCount);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? Math.max(0, result.getInt(1)) : 0;
+            }
+        } catch (SQLException exception) {
+            System.err.println("削除件数の取得に失敗しました: " + exception.getMessage());
+            return 0;
         }
-        long days = ChronoUnit.DAYS.between(today, dueDate); // 月末・年末・うるう年を含めた日数差です。
-        String remaining = days == 0 ? "本日" : days > 0 ? "あと" + days + "日" : -days + "日超過";
-        return dueDate.getMonthValue() + "月" + dueDate.getDayOfMonth() + "日（" + remaining + "）";
+    }
+
+    private static String getDueClass(Todo todo, LocalDate today) {
+        if (todo.isDone() || todo.getDueDate() == null) {
+            return "";
+        }
+        long days = ChronoUnit.DAYS.between(today, todo.getDueDate());
+        if (days < 0) {
+            return "overdue";
+        }
+        return days <= 3 ? "soon" : "";
+    }
+
+    private static String formatDueDate(LocalDate dueDate) { // 期限日を共通の表記で表示します。
+        if (dueDate == null) {
+            return "期限：なし";
+        }
+        String date = dueDate.getYear() + "年" + dueDate.getMonthValue() + "月" + dueDate.getDayOfMonth() + "日";
+        return "期限：" + date;
+    }
+
+    private static String formatDueStatus(Todo todo, LocalDate today) {
+        if (todo.isDone()) {
+            return "完了";
+        }
+        if (todo.getDueDate() == null) {
+            return "";
+        }
+        long days = ChronoUnit.DAYS.between(today, todo.getDueDate()); // 月末・年末・うるう年を含めた日数差です。
+        if (days < 0) {
+            return -days + "日超過";
+        }
+        if (days == 0) {
+            return "本日";
+        }
+        return "あと" + days + "日";
     }
 
     private static String escapeHtml(String value) { // 入力文字列をHTMLとして安全に表示できる形へ変換します。
